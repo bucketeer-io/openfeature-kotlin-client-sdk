@@ -9,6 +9,7 @@ import dev.openfeature.sdk.ImmutableContext
 import dev.openfeature.sdk.OpenFeatureAPI
 import dev.openfeature.sdk.Value
 import dev.openfeature.sdk.events.OpenFeatureEvents
+import dev.openfeature.sdk.events.observe
 import io.bucketeer.sdk.android.BKTConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,32 +102,25 @@ class GetEvaluationsTest {
 
     @Test
     fun shouldNotUpdateTheUserAttributeWhenContextChangeWithNewTargetingKey() {
-        // Note: This test will fail if we directly get the provider status from the provider
-        // because the event is broadcast on a different dispatcher.
-        // Therefore, the correct approach is to use async to get the event from the flow.
+        // Events are published asynchronously on the provider's dispatcher. Subscribe for the
+        // specific error before changing context so we do not race `take(1)` on unrelated events.
         runBlocking {
-            try {
-                val eventDeferred =
-                    async(Dispatchers.IO) {
-                        val event = provider!!.observe().take(1).first()
-                        return@async event
-                    }
-                val newContext =
-                    ImmutableContext(
-                        targetingKey = "user2",
-                        attributes = mapOf("attr2" to Value.String("value2")),
-                    )
-                OpenFeatureAPI.setEvaluationContext(newContext)
-
-                val expectedEvent = eventDeferred.await()
-                Assert.assertTrue(expectedEvent is OpenFeatureEvents.ProviderError)
-                Assert.assertEquals(
-                    "Changing the targeting_id after initialization is not supported, please reinitialize the provider",
-                    (expectedEvent as OpenFeatureEvents.ProviderError).error.message,
+            val eventDeferred =
+                async(Dispatchers.IO) {
+                    provider!!.observe<OpenFeatureEvents.ProviderError>().first()
+                }
+            val newContext =
+                ImmutableContext(
+                    targetingKey = "user2",
+                    attributes = mapOf("attr2" to Value.String("value2")),
                 )
-            } catch (e: Exception) {
-                Assert.assertTrue(e is IllegalStateException)
-            }
+            OpenFeatureAPI.setEvaluationContext(newContext)
+
+            val expectedEvent = eventDeferred.await()
+            Assert.assertEquals(
+                "Changing the targeting_id after initialization is not supported, please reinitialize the provider",
+                expectedEvent.error.message,
+            )
         }
     }
 
