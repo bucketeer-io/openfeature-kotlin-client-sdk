@@ -73,3 +73,13 @@ dependencies {
     api(libs.openfeature.android.sdk)
     api(libs.bucketeer.android.sdk)
 }
+
+// Records the resolved versions of what the provider ships in gradle.lockfile, so the dependency
+// security scan can read them. Gradle fails the build when the lockfile no longer matches:
+// after changing a dependency, run
+//   ./gradlew :openfeatureprovider:dependencies --configuration releaseRuntimeClasspath --write-locks
+configurations.configureEach {
+    if (name == "releaseRuntimeClasspath") {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}
