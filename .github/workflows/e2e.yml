@@ -35,17 +35,19 @@ jobs:
           cache-provider: basic
           cache-read-only: false
 
-      - name: AVD cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Cache only a fresh AVD: created in this job, before any test runs, with no app installed
+      # and no app data on it. An AVD saved after the tests keeps what they installed and left
+      # behind, and fork pull requests can read the caches saved on main.
+      # So the AVD is saved right after it is created, and never after the tests.
+      # No restore-keys: a fallback could restore an older AVD that was saved after the tests.
+      - name: Restore AVD cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: avd-cache
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ matrix.api-level }}-${{ matrix.target }}-${{ matrix.arch }}
-          restore-keys: |
-            avd-${{ matrix.api-level }}-${{ matrix.target }}-
-            avd-${{ matrix.api-level }}-
+          key: avd-v2-${{ matrix.api-level }}-${{ matrix.target }}-${{ matrix.arch }}
 
       - name: Enable KVM
         run: |
@@ -66,6 +68,16 @@ jobs:
           disable-animations: true
           script: echo "Generated AVD snapshot for caching"
 
+      # Keep this before any step that installs or runs anything on the emulator.
+      - name: Save AVD cache
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
+
       # No test sharding: the suite is small (~10 tests) and the tests perform a
       # full provider init against the real API per method. Splitting them across
       # emulators caused flaky failures (empty shard in the app module, hangs).
@@ -84,7 +96,10 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
           disable-animations: true
-          script: ./gradlew uninstallAll connectedCheck --stacktrace --build-cache
+          # Run only the provider module's tests. A plain `connectedCheck` builds and runs every
+          # module, including the example app, which compiles the E2E key into its BuildConfig,
+          # and the Gradle build cache would then save it. The example app has only a template test.
+          script: ./gradlew uninstallAll :openfeatureprovider:connectedCheck --stacktrace --build-cache
 
       - name: Upload build reports
         if: always()

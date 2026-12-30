@@ -24,11 +24,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
-        val apiKey = customProperties.getProperty("api_key") ?: System.getenv("API_KEY")
-        val apiEndpoint = customProperties.getProperty("api_endpoint") ?: System.getenv("API_ENDPOINT")
+        // E2E settings, read by the tests through E2EArguments. Passed to the test runner when the
+        // tests start, not compiled into BuildConfig: CI saves compiled classes in the Gradle build
+        // cache, which pull requests from forks can read.
+        val e2eArguments =
+            mapOf(
+                "apiKey" to (customProperties.getProperty("api_key") ?: System.getenv("API_KEY")),
+                "apiEndpoint" to (customProperties.getProperty("api_endpoint") ?: System.getenv("API_ENDPOINT")),
+            )
+        e2eArguments.forEach { (name, value) ->
+            if (!value.isNullOrEmpty()) {
+                testInstrumentationRunnerArguments[name] = value
+            }
+        }
+
         val versionName = project.properties["VERSION_NAME"].toString()
-        buildConfigField("String", "API_KEY", "\"${apiKey}\"")
-        buildConfigField("String", "API_ENDPOINT", "\"${apiEndpoint}\"")
         buildConfigField("String", "SDK_VERSION", "\"${versionName}\"")
     }
 
